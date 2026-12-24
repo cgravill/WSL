@@ -3560,18 +3560,24 @@ EOF
 
     TEST_METHOD(Move)
     {
-        constexpr auto name = L"move-test-distro";
-        constexpr auto testFolder = L"move-test-test-folder";
+        GUID runId;
+        THROW_IF_FAILED(CoCreateGuid(&runId));
+        const auto name = L"move-test-" + wsl::shared::string::GuidToString<wchar_t>(runId, wsl::shared::string::GuidToStringFlags::None);
+        const auto testFolder = name + L"-folder";
+        THROW_HR_IF(HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS), !std::filesystem::create_directory(testFolder));
+        auto cleanupFolder = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() { std::filesystem::remove(testFolder); });
 
         VERIFY_ARE_EQUAL(LxsstuLaunchWsl(std::format(L"--import {} . \"{}\" --version 2", name, g_testDistroPath)), 0L);
 
-        auto cleanupName = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [name]() {
-            LxsstuLaunchWsl(std::format(L"--unregister {}", name));
-            std::filesystem::remove_all(testFolder);
+        const auto distroId = GetDistributionId(name.c_str()).value();
+        auto cleanupName = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() {
+            wsl::windows::common::SvcComm service;
+            service.UnregisterDistribution(&distroId);
         });
 
-        auto validateDistro = []() {
-            auto [cmdOutput, _] = LxsstuLaunchWslAndCaptureOutput(L"echo ok");
+        VERIFY_ARE_EQUAL(0u, LxsstuLaunchWsl(std::format(L"-d {} --exec sh -c \"echo ok > /move-proof\"", name)));
+        auto validateDistro = [&]() {
+            auto [cmdOutput, _] = LxsstuLaunchWslAndCaptureOutput(std::format(L"-d {} --exec cat /move-proof", name));
             VERIFY_ARE_EQUAL(cmdOutput, L"ok\n");
         };
 
@@ -3582,7 +3588,7 @@ EOF
 
             // Validate that the distribution still starts
             validateDistro();
-            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(testFolder) / RegisteredVhdName(name)).wstring()));
+            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(testFolder) / RegisteredVhdName(name.c_str())).wstring()));
         }
 
         auto absolutePath = wsl::windows::common::filesystem::GetCanonicalPath(".").wstring();
@@ -3590,11 +3596,11 @@ EOF
         // Move the distro to a different folder (absolute path)
         {
             WslShutdown();
-            VERIFY_ARE_EQUAL(LxsstuLaunchWsl(std::format(L"--manage {} --move {}", name, absolutePath)), 0L);
+            VERIFY_ARE_EQUAL(LxsstuLaunchWsl(std::format(L"--manage {} --move \"{}\"", name, absolutePath)), 0L);
 
             // Validate that the distribution still starts
             validateDistro();
-            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name)).wstring()));
+            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name.c_str())).wstring()));
         }
 
         // Try to move the distribution to a folder that's already in use
@@ -3604,7 +3610,7 @@ EOF
             wil::unique_cotaskmem_string path;
             THROW_IF_FAILED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path));
             auto targetPath = std::format(L"{}\\lxss", path.get());
-            auto [out, _] = LxsstuLaunchWslAndCaptureOutput(std::format(L"--manage {} --move {}", name, targetPath), -1);
+            auto [out, _] = LxsstuLaunchWslAndCaptureOutput(std::format(L"--manage {} --move \"{}\"", name, targetPath), -1);
 
             VERIFY_ARE_EQUAL(
                 out,
@@ -3612,7 +3618,7 @@ EOF
                     L"The supplied install location is already in use.", L"Wsl/Service/MoveDistro/ERROR_FILE_EXISTS"));
             // Validate that the distribution still starts and that the vhd hasn't moved.
             validateDistro();
-            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name)).wstring()));
+            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name.c_str())).wstring()));
         }
 
         // Try to move the distribution to an invalid path
@@ -3628,17 +3634,17 @@ EOF
                     L"Wsl/Service/MoveDistro/ERROR_INVALID_NAME"));
             // Validate that the distribution still starts and that the vhd hasn't moved.
             validateDistro();
-            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name)).wstring()));
+            VERIFY_IS_TRUE(std::filesystem::exists((std::filesystem::path(absolutePath) / RegisteredVhdName(name.c_str())).wstring()));
         }
 
         {
-            const auto volumeVhdPath = std::filesystem::current_path() / L"move-test-volume.vhdx";
-            auto deleteVolume =
-                wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() { LOG_IF_WIN32_BOOL_FALSE(DeleteFileW(volumeVhdPath.c_str())); });
-
-            const auto volumeSize = std::filesystem::file_size(std::filesystem::path(absolutePath) / RegisteredVhdName(name)) + _1GB;
+            const auto volumeVhdPath = std::filesystem::current_path() / (name + L".vhdx");
+            const auto volumeSize = std::filesystem::file_size(std::filesystem::path(absolutePath) / RegisteredVhdName(name.c_str())) + _1GB;
             LxsstuLaunchPowershellAndCaptureOutput(std::format(
                 L"$ErrorActionPreference = 'Stop'; New-VHD -Path '{}' -Dynamic -SizeBytes {} | Out-Null", volumeVhdPath.wstring(), volumeSize));
+
+            auto deleteVolume =
+                wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() { LOG_IF_WIN32_BOOL_FALSE(DeleteFileW(volumeVhdPath.c_str())); });
 
             auto unmountVolume = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() {
                 LxsstuLaunchPowershellAndCaptureOutput(std::format(
@@ -3654,39 +3660,22 @@ EOF
             Trim(driveLetter);
             VERIFY_ARE_EQUAL(size_t{1}, driveLetter.size());
 
-            GUID runId;
-            VERIFY_SUCCEEDED(CoCreateGuid(&runId));
-            const auto destinationName = std::format(
-                L"move-test-{}", wsl::shared::string::GuidToString<wchar_t>(runId, wsl::shared::string::GuidToStringFlags::None));
+            const auto destinationName = name + L"-cross-volume";
             const std::filesystem::path clientDriveRoot = driveLetter + L":\\";
             const auto destination = clientDriveRoot / destinationName;
-            const auto wrongDestination = std::filesystem::path(wil::GetSystemDirectoryW<std::wstring>()).root_path() / destinationName;
-            const auto exportPath = std::filesystem::current_path() / L"move-test-export";
-            auto cleanupDirectories = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() {
-                for (const auto& path : {exportPath, destination, wrongDestination})
-                {
-                    std::error_code error;
-                    std::filesystem::remove_all(path, error);
-                    LOG_IF_WIN32_ERROR(error.value());
-                }
+            // The destination is on the disposable volume. Never clean up a guessed path on the system drive.
+            WithRootDistro(L"", [&](const auto& copyName) {
+                WslShutdown();
+                wsl::windows::common::SubProcess process(
+                    nullptr,
+                    LxssGenerateWslCommandLine(std::format(L"--manage {} --move \"\\{}\"", copyName, destinationName).c_str()).c_str());
+                process.SetWorkingDirectory(clientDriveRoot.c_str());
+                VERIFY_ARE_EQUAL(process.Run(), 0L);
+
+                VERIFY_IS_TRUE(std::filesystem::exists(destination / RegisteredVhdName(copyName.c_str())));
+                auto [output, error] = LxsstuLaunchWslAndCaptureOutput(std::format(L"-d {} echo ok", copyName));
+                VERIFY_ARE_EQUAL(output, L"ok\n");
             });
-
-            // Use a disposable copy so it can be unregistered before the temporary drive is unmounted
-            // without moving or unregistering the shared test distro.
-            constexpr auto copyName = L"move-test-copy";
-            VERIFY_ARE_EQUAL(
-                LxsstuLaunchWsl(std::format(L"--import {} \"{}\" \"{}\" --version 2", copyName, exportPath.wstring(), g_testDistroPath)), 0L);
-            auto unregisterDistro =
-                wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() { LxsstuLaunchWsl(std::format(L"--unregister {}", copyName)); });
-
-            WslShutdown();
-            wsl::windows::common::SubProcess process(
-                nullptr,
-                LxssGenerateWslCommandLine(std::format(L"--manage {} --move \"\\{}\"", copyName, destinationName).c_str()).c_str());
-            process.SetWorkingDirectory(clientDriveRoot.c_str());
-            VERIFY_ARE_EQUAL(process.Run(), 0L);
-
-            VERIFY_IS_TRUE(std::filesystem::exists(destination / RegisteredVhdName(copyName)));
         }
     }
 
