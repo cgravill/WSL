@@ -300,6 +300,9 @@ and 'wsl.exe --install &lt;Distro&gt;' to install.</value>
   <data name="MessageVmModeConversionInfo" xml:space="preserve">
     <value>For information on key differences with WSL 2 please visit https://aka.ms/wsl2</value>
   </data>
+  <data name="MessageBtrfsConversionNotSupported" xml:space="preserve">
+    <value>Cannot convert a Btrfs distribution to WSL 1 because the conversion could discard data outside the mounted root.</value>
+  </data>
   <data name="MessageConversionStart" xml:space="preserve">
     <value>Conversion in progress, this may take a few minutes.</value>
   </data>

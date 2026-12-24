@@ -1492,6 +1492,18 @@ class UnitTests
         });
     }
 
+    WSL2_TEST_METHOD(BtrfsConversionPreservesRoot)
+    {
+        WithRootDistro(L"--fs-type btrfs --fs-mount-options subvol=@", [](const auto& name) {
+            WslKeepAlive live(nullptr, name);
+            const auto [out, err] = LxsstuLaunchWslAndCaptureOutput(std::format(L"--set-version {} 1", name), -1);
+            VERIFY_IS_TRUE(out.find(L"E_NOTIMPL") != std::wstring::npos);
+            const auto running = LxsstuLaunchWslAndCaptureOutput(L"--list --running --quiet").first;
+            VERIFY_IS_TRUE(running.find(name) != std::wstring::npos);
+            VerifyRootMount(name, L"btrfs", {L"subvol=/@"});
+        });
+    }
+
     WSL2_TEST_METHOD(ManageSetFsMountOptions)
     {
         auto testOptions = [](LPCWSTR type, LPCWSTR options, const std::vector<std::wstring>& expected) {

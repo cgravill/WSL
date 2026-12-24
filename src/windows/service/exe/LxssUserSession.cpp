@@ -2092,6 +2092,13 @@ HRESULT LxssUserSessionImpl::SetVersion(_In_ LPCGUID DistroGuid, _In_ ULONG Vers
         if (Version == LXSS_WSL_VERSION_1)
         {
             RETURN_HR_IF(WSL_E_VM_MODE_INVALID_STATE, WI_IsFlagClear(configuration.Flags, LXSS_DISTRO_FLAGS_VM_MODE));
+
+            // Conversion archives only the mounted root, then deletes the entire VHD.
+            // Btrfs can contain other subvolumes even without an explicit subvol= option.
+            if (configuration.FsType == L"btrfs")
+            {
+                THROW_HR_WITH_USER_ERROR(E_NOTIMPL, wsl::shared::Localization::MessageBtrfsConversionNotSupported());
+            }
         }
         else
         {
