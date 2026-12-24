@@ -2110,7 +2110,7 @@ Arguments for managing Windows Subsystem for Linux:
                 Defaults to ext4.
 
             --fs-mount-options <Options>
-                Specify additional mount options for the filesystem.
+                Replace the default mount options for the distribution root.
 
             --legacy
                 Use the legacy distribution manifest.
@@ -2156,7 +2156,8 @@ Arguments for managing Windows Subsystem for Linux:
                 Compact the VHDX file of a WSL 2 distribution.
 
             --set-fs-mount-options <Options>
-                Set the filesystem mount options for the distribution root.
+                Replace all root mount options for a stopped WSL 2 distribution.
+                Include the subvolume option again to keep the same Btrfs root.
 
     --mount <Disk>
         Attaches and mounts a physical or virtual disk in all WSL 2 distributions.
@@ -2238,7 +2239,7 @@ Arguments for managing distributions in Windows Subsystem for Linux:
                 Defaults to ext4.
 
             --fs-mount-options <Options>
-                Specify additional mount options for the filesystem.
+                Replace the default mount options for the distribution root.
 
     --import-in-place <Distro> <FileName>
         Imports the specified VHD file as a new distribution.
