@@ -1678,6 +1678,8 @@ HRESULT LxssUserSessionImpl::RegisterDistribution(
                 gsl::span<gsl::byte> span;
                 const auto& message = channel->GetChannel().ReceiveMessage<LX_MINI_INIT_IMPORT_RESULT>(&span);
                 THROW_HR_IF(WSL_E_IMPORT_FAILED, message.Result != 0);
+                // A Btrfs volume can mount successfully with the distro in a different subvolume.
+                THROW_HR_IF(WSL_E_NOT_A_LINUX_DISTRO, !message.ValidDistribution);
             }
             else
             {

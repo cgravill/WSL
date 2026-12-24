@@ -1558,6 +1558,23 @@ class UnitTests
         });
     }
 
+    WSL2_TEST_METHOD(ImportCopiedBtrfsSubvolume)
+    {
+        WithRootDistro(L"--fs-type btrfs --fs-mount-options subvol=@", [](const auto& name) {
+            const auto image = std::filesystem::temp_directory_path() / (name + L".vhdx");
+            THROW_HR_IF(HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS), std::filesystem::exists(image));
+            VERIFY_ARE_EQUAL(0u, LxsstuLaunchWsl(std::format(L"--export {} \"{}\" --vhd", name, image.wstring())));
+            auto cleanup = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&]() { std::filesystem::remove(image); });
+
+            // The top level is mountable but only the selected subvolume contains a distro.
+            WithRootDistro(L"--vhd --fs-type btrfs", [](const auto&) {}, image.c_str(), true);
+            WithRootDistro(
+                L"--vhd --fs-type btrfs --fs-mount-options subvol=@",
+                [](const auto& copy) { VerifyRootMount(copy, L"btrfs", {L"subvol=/@"}); },
+                image.c_str());
+        });
+    }
+
     WSL2_TEST_METHOD(ImportCopiedXfsVhd)
     {
         WithRootDistro(L"--fs-type xfs", [](const auto& name) {
