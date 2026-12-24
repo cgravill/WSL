@@ -1565,7 +1565,7 @@ class UnitTests
     static std::wstring RegisteredVhdName(LPCWSTR name)
     {
         const auto key = OpenDistributionKey(name);
-        return wsl::windows::common::registry::ReadString(key.get(), nullptr, L"VhdFileName", L"ext4.vhdx");
+        return wsl::windows::common::registry::ReadString(key.get(), nullptr, L"VhdFileName", LXSS_LEGACY_VM_MODE_VHD_NAME);
     }
 
     TEST_METHOD(AppxDistroDeletion)
@@ -3756,7 +3756,7 @@ EOF
         VERIFY_IS_NOT_NULL(distroKey.get());
         const auto basePath = wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"BasePath", L"");
         const auto vhdFileName =
-            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", L"ext4.vhdx");
+            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", LXSS_LEGACY_VM_MODE_VHD_NAME);
         auto vhdPath = (std::filesystem::path(basePath) / vhdFileName).wstring();
 
         // Remove SYSTEM and Administrators access so success requires impersonating the user.
@@ -4068,7 +4068,7 @@ EOF
 
         const auto basePath = wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"BasePath", L"");
         const auto vhdFileName =
-            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", L"ext4.vhdx");
+            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", LXSS_LEGACY_VM_MODE_VHD_NAME);
         const auto vhdPath = std::filesystem::path(basePath) / vhdFileName;
         VERIFY_IS_TRUE(std::filesystem::exists(vhdPath));
 
@@ -4152,7 +4152,7 @@ EOF
 
         const auto basePath = wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"BasePath", L"");
         const auto vhdFileName =
-            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", L"ext4.vhdx");
+            wsl::windows::common::registry::ReadString(distroKey.get(), nullptr, L"VhdFileName", LXSS_LEGACY_VM_MODE_VHD_NAME);
         const auto vhdPath = std::filesystem::path(basePath) / vhdFileName;
 
         if (!EncryptFileW(vhdPath.c_str()))
@@ -4304,7 +4304,7 @@ EOF
                 {L"\\DoesNotExit\\distro.vhdx", L"\\DoesNotExit\\distro.vhdx"},
                 {L"", L""},
                 // Verifies that reloading preserves BMP Chinese characters and the rocket's UTF-16 surrogate pair (U+1F680).
-                {L"C:\\中文🚀\\ext4.vhdx", L"C:\\中文🚀\\ext4.vhdx"},
+                {L"C:\\中文🚀\\disk.vhdx", L"C:\\中文🚀\\disk.vhdx"},
             };
 
             // tuple: WslConfigSetting, expectedValue, actualValue
