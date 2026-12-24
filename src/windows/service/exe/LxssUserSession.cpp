@@ -1444,6 +1444,8 @@ LxssUserSessionImpl::ImportDistributionInplace(_In_ LPCWSTR DistributionName, _I
     // Process the import result message.
     THROW_HR_IF(WSL_E_IMPORT_FAILED, (message.Result != 0));
 
+    // Init has unmounted the root. Release the disk before making the in-place import available for export.
+    m_utilityVm->EjectVhd(configuration.VhdFilePath.c_str());
     _ProcessImportResultMessage(message, span, lxssKey.get(), configuration, registration);
 
     // Set the distribution as installed.
