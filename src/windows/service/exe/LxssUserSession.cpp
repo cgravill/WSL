@@ -1656,17 +1656,28 @@ HRESULT LxssUserSessionImpl::RegisterDistribution(
         {
             if (WI_IsFlagSet(Flags, LXSS_IMPORT_DISTRO_FLAGS_VHD))
             {
-                auto runAsUser = wil::impersonate_token(userToken.get());
-                auto vhdFile = wsl::core::filesystem::CreateFile(
-                    configuration.VhdFilePath.c_str(),
-                    GENERIC_WRITE,
-                    (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
-                    CREATE_NEW,
-                    FILE_ATTRIBUTE_NORMAL,
-                    GetUserSid());
+                {
+                    auto runAsUser = wil::impersonate_token(userToken.get());
+                    auto vhdFile = wsl::core::filesystem::CreateFile(
+                        configuration.VhdFilePath.c_str(),
+                        GENERIC_WRITE,
+                        (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE),
+                        CREATE_NEW,
+                        FILE_ATTRIBUTE_NORMAL,
+                        GetUserSid());
 
-                deleteFlags = LXSS_DELETE_DISTRO_FLAGS_VHD;
-                wsl::windows::common::relay::InterruptableRelay(FileHandle, vhdFile.get(), clientProcess.get(), LXSS_RELAY_BUFFER_SIZE);
+                    deleteFlags = LXSS_DELETE_DISTRO_FLAGS_VHD;
+                    wsl::windows::common::relay::InterruptableRelay(FileHandle, vhdFile.get(), clientProcess.get(), LXSS_RELAY_BUFFER_SIZE);
+                }
+
+                // A copied VHD already has a filesystem. Mount the copy with the requested
+                // type and options before committing registration. Never format it.
+                const auto vmContext = _RunUtilityVmSetup(configuration, LxMiniInitMessageImportInplace);
+                auto* channel = dynamic_cast<WslCoreInstance::WslCorePort*>(vmContext.instance->GetInitPort().get());
+                THROW_HR_IF(E_UNEXPECTED, !channel);
+                gsl::span<gsl::byte> span;
+                const auto& message = channel->GetChannel().ReceiveMessage<LX_MINI_INIT_IMPORT_RESULT>(&span);
+                THROW_HR_IF(WSL_E_IMPORT_FAILED, message.Result != 0);
             }
             else
             {
@@ -1808,6 +1819,13 @@ HRESULT LxssUserSessionImpl::RegisterDistribution(
         // so the registration is persisted.
         {
             std::lock_guard lock(m_instanceLock);
+            // Init has unmounted the new root, but the utility VM can still hold its VHD.
+            // Release it while the registration is locked so an immediate VHD export can open it.
+            if (Version == LXSS_WSL_VERSION_2 && m_utilityVm)
+            {
+                m_utilityVm->EjectVhd(configuration.VhdFilePath.c_str());
+            }
+
             _SetDistributionInstalled(userToken, lxssKey.get(), registration.Id());
             cleanup.release();
         }
