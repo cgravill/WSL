@@ -2037,6 +2037,8 @@ try
     auto compactionComplete = wil::scope_exit_log(WI_DIAGNOSTICS_INFO, [&] { _ConversionComplete(configuration.DistroId); });
     THROW_IF_FAILED(_WaitForPidTerminations(pidTerminations));
 
+    // The guest trim step uses e2fsck. Host VHDX compaction works independently of the filesystem.
+    if (configuration.FsType == L"ext4")
     {
         std::lock_guard lock(m_instanceLock);
         // Trim the filesystem before compaction so the host can reclaim the freed blocks.
